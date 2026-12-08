@@ -1,0 +1,13 @@
+{
+  "cutoff_ts": 1733550000,
+  "historical_records": [
+    {"pan_id": "PAN-D01", "pan_stage": "concentrator", "obs_ts": 1733540000, "schema_version": "baume_v2", "raw_baume": 20.0, "brine_temp_c": 30.0, "wind_mps": 3.5, "solar_wm2": 650.0, "future_harvest_yield_kg": 9999.0, "label_ts": 1733590000},
+    {"pan_id": "PAN-D02", "pan_stage": "concentrator", "obs_ts": 1733542000, "schema_version": "baume_v2", "raw_baume": 20.0, "brine_temp_c": 30.0, "wind_mps": 3.5, "solar_wm2": 650.0},
+    {"pan_id": "PAN-D03", "pan_stage": "concentrator", "obs_ts": 1733544000, "schema_version": "baume_v2", "raw_baume": 20.0, "brine_temp_c": 30.0, "wind_mps": 3.5, "solar_wm2": 650.0},
+    {"pan_id": "PAN-FUT", "pan_stage": "concentrator", "obs_ts": 1733560000, "schema_version": "baume_v2", "raw_baume": 34.0, "brine_temp_c": 42.0, "wind_mps": 9.0, "solar_wm2": 1100.0}
+  ],
+  "live_stream": [
+    {"pan_id": "PAN-D01", "pan_stage": "concentrator", "obs_ts": 1733549000, "schema_version": "baume_v2", "raw_baume": 49.5, "brine_temp_c": 31.0, "wind_mps": 4.0, "solar_wm2": 700.0},
+    {"pan_id": "PAN-D04", "pan_stage": "evap_primary", "obs_ts": 1733549500, "schema_version": "baume_v2", "raw_baume": null, "brine_temp_c": 29.0, "wind_mps": 3.0, "solar_wm2": 600.0}
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "saltworks_name": "Yinggehai Coastal Solar Pans",
+  "historical_cutoff_ts": 1733550000,
+  "pan_stage_priors": {
+    "evap_primary": {
+      "baume_mean": 11.4,
+      "baume_std": 2.1,
+      "temp_mean": 28.5,
+      "temp_std": 3.4,
+      "evap_index_mean": 1.45,
+      "evap_index_std": 0.35
+    },
+    "concentrator": {
+      "baume_mean": 20.8,
+      "baume_std": 1.9,
+      "temp_mean": 31.0,
+      "temp_std": 2.8,
+      "evap_index_mean": 2.65,
+      "evap_index_std": 0.42
+    },
+    "crystallizer": {
+      "baume_mean": 25.9,
+      "baume_std": 0.9,
+      "temp_mean": 32.4,
+      "temp_std": 2.2,
+      "evap_index_mean": 3.40,
+      "evap_index_std": 0.30
+    }
+  }
+}

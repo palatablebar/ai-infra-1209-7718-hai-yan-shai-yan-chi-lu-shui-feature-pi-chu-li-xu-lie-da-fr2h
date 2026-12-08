@@ -1,0 +1,15 @@
+services:
+  saltpan-brine-feats:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "20218:8000"
+    environment:
+      SALTPAN_DB_PATH: /tmp/saltpan_brine_feats.sqlite
+      SALTPAN_CONTRACT_PATH: configs/brine_policy.json
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

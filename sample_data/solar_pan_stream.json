@@ -1,0 +1,16 @@
+{
+  "cutoff_ts": 1733550000,
+  "historical_records": [
+    {"pan_id": "PAN-E01", "pan_stage": "evap_primary", "obs_ts": 1733540000, "schema_version": "baume_v2", "raw_baume": 11.2, "brine_temp_c": 27.5, "wind_mps": 3.4, "solar_wm2": 640.0, "refractometer_brix": 20.3},
+    {"pan_id": "PAN-E02", "pan_stage": "evap_primary", "obs_ts": 1733541200, "schema_version": "baume_v2", "raw_baume": 11.8, "brine_temp_c": 28.0, "wind_mps": 3.8, "solar_wm2": 680.0, "refractometer_brix": 21.5},
+    {"pan_id": "PAN-C01", "pan_stage": "concentrator", "obs_ts": 1733542400, "schema_version": "baume_v2", "raw_baume": 20.4, "brine_temp_c": 30.2, "wind_mps": 4.1, "solar_wm2": 720.0, "refractometer_brix": 37.1},
+    {"pan_id": "PAN-C02", "pan_stage": "concentrator", "obs_ts": 1733543600, "schema_version": "baume_v2", "raw_baume": 21.1, "brine_temp_c": 31.1, "wind_mps": 4.3, "solar_wm2": 740.0, "refractometer_brix": 38.4},
+    {"pan_id": "PAN-X01", "pan_stage": "crystallizer", "obs_ts": 1733544800, "schema_version": "baume_v2", "raw_baume": 25.8, "brine_temp_c": 32.0, "wind_mps": 4.5, "solar_wm2": 780.0, "refractometer_brix": 47.0},
+    {"pan_id": "PAN-X02", "pan_stage": "crystallizer", "obs_ts": 1733546000, "schema_version": "baume_v2", "raw_baume": 26.2, "brine_temp_c": 32.5, "wind_mps": 4.0, "solar_wm2": 760.0, "refractometer_brix": 47.6}
+  ],
+  "live_stream": [
+    {"pan_id": "PAN-E01", "pan_stage": "evap_primary", "obs_ts": 1733549100, "schema_version": "baume_v1", "raw_baume": 11.6, "brine_temp_c": 28.2, "wind_mps": 3.9, "solar_wm2": 690.0},
+    {"pan_id": "PAN-C01", "pan_stage": "concentrator", "obs_ts": 1733549400, "schema_version": "baume_v2", "raw_baume": null, "brine_temp_c": 31.0, "wind_mps": 4.2, "solar_wm2": 730.0, "refractometer_brix": 38.0},
+    {"pan_id": "PAN-X01", "pan_stage": "crystallizer", "obs_ts": 1733549800, "schema_version": "baume_v2", "raw_baume": null, "brine_temp_c": 32.3, "wind_mps": 4.4, "solar_wm2": 790.0}
+  ]
+}

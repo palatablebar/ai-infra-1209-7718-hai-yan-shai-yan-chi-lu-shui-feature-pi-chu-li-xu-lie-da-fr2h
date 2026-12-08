@@ -1,0 +1,15 @@
+{
+  "contract_version": 1,
+  "active_schema": "baume_v2",
+  "baume_bin_edges": [0.0, 12.0, 18.5, 24.0, 26.5, 32.0],
+  "ood_mahalanobis_threshold": 4.2,
+  "calibration_temperature": 1.15,
+  "lag_decay_alpha": 0.72,
+  "welford_eps": 1e-8,
+  "transform_dag": {
+    "baume_compensated": ["raw_baume", "brine_temp_c"],
+    "salinity_g_per_l": ["baume_compensated"],
+    "evap_drive_index": ["salinity_g_per_l", "wind_mps", "solar_wm2"],
+    "baume_bin_id": ["baume_compensated"]
+  }
+}

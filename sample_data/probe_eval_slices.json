@@ -1,0 +1,12 @@
+{
+  "probe_cases": [
+    {"pan_id": "PAN-C01", "predicted_outage_prob": 0.85, "is_true_outage_or_ood": true},
+    {"pan_id": "PAN-E01", "predicted_outage_prob": 0.12, "is_true_outage_or_ood": false},
+    {"pan_id": "PAN-X01", "predicted_outage_prob": 0.78, "is_true_outage_or_ood": true},
+    {"pan_id": "PAN-E02", "predicted_outage_prob": 0.18, "is_true_outage_or_ood": false}
+  ],
+  "empty_outage_slice": [
+    {"pan_id": "PAN-E01", "predicted_outage_prob": 0.10, "is_true_outage_or_ood": false},
+    {"pan_id": "PAN-E02", "predicted_outage_prob": 0.15, "is_true_outage_or_ood": false}
+  ]
+}
