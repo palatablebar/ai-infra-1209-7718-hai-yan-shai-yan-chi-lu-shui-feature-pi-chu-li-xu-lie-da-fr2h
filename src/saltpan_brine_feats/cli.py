@@ -14,6 +14,7 @@ from saltpan_brine_feats.baume_schema_bridge.service import CyclicTransformDagEr
 from saltpan_brine_feats.brine_contract_vault.service import ContractValidationError
 from saltpan_brine_feats.brine_stream_guard.service import BrineStreamGuardError
 from saltpan_brine_feats.pipeline import SaltpanFeaturePipeline
+from saltpan_brine_feats.rollout_governor.contracts import ResourceBudget, RolloutProposal
 from saltpan_brine_feats.saltpan_store import SaltpanStoreError
 
 
@@ -21,17 +22,50 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _default_files() -> tuple[Path, Path, Path]:
+def _default_files() -> tuple[Path, Path, Path, Path]:
     root = _repo_root()
     contract = Path(os.environ.get("SALTPAN_CONTRACT_PATH") or (root / "configs/brine_policy.json"))
     seed = Path(os.environ.get("SALTPAN_SEED_PATH") or (root / "configs/brine_seed.json"))
     db = Path(os.environ.get("SALTPAN_DB_PATH") or (Path(tempfile.gettempdir()) / "saltpan_cli.sqlite"))
-    return db, contract, seed
+    rollout = Path(os.environ.get("SALTPAN_ROLLOUT_POLICY_PATH") or (root / "configs/rollout_policy.json"))
+    return db, contract, seed, rollout
 
 
 def _read_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def execute_rollout(
+    db_path: Path,
+    contract_path: Path,
+    seed_path: Path,
+    proposal_file: Path,
+    stream_file: Path | None = None,
+    rollout_policy_path: Path | None = None,
+) -> dict[str, Any]:
+    payload = _read_json(proposal_file)
+    pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
+
+    measure_probe = None
+    if stream_file is not None:
+        stream = _read_json(stream_file)
+        measure_probe = lambda: pipe.measure_switch_frame(  # noqa: E731
+            historical_records=stream["historical_records"],
+            live_stream=stream["live_stream"],
+            cutoff_ts=int(stream["cutoff_ts"]),
+        )
+
+    proposal = RolloutProposal(
+        proposal_id=str(payload.get("proposal_id") or "cli-rollout"),
+        target_schema=str(payload.get("target_schema") or payload["updates"].get("active_schema")),
+        updates=dict(payload["updates"]),
+        expected_version=int(payload["expected_version"]),
+        requires_past_reconciliation=bool(payload.get("requires_past_reconciliation", True)),
+        cadence_consent=bool(payload.get("cadence_consent", False)),
+        budget=ResourceBudget(**{k: v for k, v in (payload.get("budget") or {}).items()}),
+    )
+    return pipe.try_rollout(proposal, measure_probe=measure_probe)
 
 
 def execute_demo(db_path: Path, contract_path: Path, seed_path: Path) -> dict[str, Any]:
@@ -134,13 +168,24 @@ def build_cli_parser() -> argparse.ArgumentParser:
 
     probe_cmd = sub.add_parser("probe", help="Run outage calibration & empty bucket probe")
     probe_cmd.add_argument("--input", type=Path, required=True)
+
+    rollout_cmd = sub.add_parser("rollout", help="Adjudicate contract rollout cadence and budget line")
+    rollout_cmd.add_argument("--proposal", type=Path, required=True)
+    rollout_cmd.add_argument("--stream", type=Path, default=None)
+
+    rollback_cmd = sub.add_parser("rollback", help="Roll an applied rollout back to its previous contract")
+    rollback_cmd.add_argument("--journal-id", required=True)
+    rollback_cmd.add_argument("--reason", default="manual")
+
+    journal_cmd = sub.add_parser("journal", help="Inspect the reviewable rollout adjudication journal")
+    journal_cmd.add_argument("--limit", type=int, default=50)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_cli_parser()
     args = parser.parse_args(argv)
-    default_db, default_contract, seed_path = _default_files()
+    default_db, default_contract, seed_path, rollout_policy_path = _default_files()
     db_path = args.db_path or default_db
     contract_path = args.contract_path or default_contract
 
@@ -152,7 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out = execute_degraded(contract_path, seed_path)
         elif args.command == "featurize":
             payload = _read_json(args.input)
-            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path)
+            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
             out = pipe.build_brine_features(
                 batch_id=args.batch_id,
                 historical_records=payload["historical_records"],
@@ -161,12 +206,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         elif args.command == "contract-upgrade":
             updates = _read_json(args.updates)
-            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path)
+            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
             out = pipe.upgrade_brine_contract(updates=updates, expected_version=args.expected_version)
         elif args.command == "probe":
             payload = _read_json(args.input)
-            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path)
+            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
             out = pipe.probe_leakage_and_outage(probe_cases=payload.get("probe_cases"))
+        elif args.command == "rollout":
+            out = execute_rollout(
+                db_path, contract_path, seed_path, args.proposal, args.stream, rollout_policy_path
+            )
+        elif args.command == "rollback":
+            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
+            out = pipe.rollback_rollout(args.journal_id, reason=args.reason)
+        elif args.command == "journal":
+            pipe = SaltpanFeaturePipeline(db_path, contract_path, seed_path, rollout_policy_path)
+            out = pipe.inspect_rollout_journal(limit=args.limit)
         else:
             parser.error(f"Unknown command {args.command}")
             return 2

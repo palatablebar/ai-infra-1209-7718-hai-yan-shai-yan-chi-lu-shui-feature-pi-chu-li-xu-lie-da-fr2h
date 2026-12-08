@@ -10,6 +10,7 @@ from saltpan_brine_feats.baume_schema_bridge.contracts import BridgedFeatureReco
 from saltpan_brine_feats.brine_contract_vault.contracts import BrineContractSnapshot
 from saltpan_brine_feats.evap_welford_stat.contracts import HistoricalPanBaseline
 from saltpan_brine_feats.saltpan_store import SaltpanStore
+from saltpan_brine_feats.schema_math import evap_drive_index, salinity_g_per_l
 
 from .contracts import FallbackResolutionFrame, ResolvedBrineReading
 
@@ -50,6 +51,11 @@ def _bin_index(be_val: float, edges: Sequence[float]) -> int:
     return max(0, min(idx, len(edges) - 2))
 
 
+def _derived(be20: float, wind_mps: float, solar_wm2: float) -> tuple[float, float]:
+    sal = salinity_g_per_l(be20)
+    return sal, evap_drive_index(sal, wind_mps, solar_wm2)
+
+
 def _resolve_single_record(
     rec: BridgedFeatureRecord,
     baseline: HistoricalPanBaseline,
@@ -57,28 +63,25 @@ def _resolve_single_record(
 ) -> ResolvedBrineReading:
     if not rec.sensor_outage and rec.baume_compensated is not None:
         be20 = rec.baume_compensated
-        sal = rec.salinity_g_per_l or (10.6 * be20 + 0.18 * be20 * be20)
+        sal = rec.salinity_g_per_l or salinity_g_per_l(be20)
         evap_idx = rec.evap_drive_index or 0.0
         tier = "PRIMARY_LIVE"
         reason = "LIVE_TELEMETRY_OK"
     elif rec.refractometer_brix is not None and math.isfinite(rec.refractometer_brix):
         be20 = 0.55 * rec.refractometer_brix
-        sal = 10.6 * be20 + 0.18 * be20 * be20
-        evap_idx = (sal / 100.0) * (1.0 + 0.12 * rec.wind_mps) * (0.5 + rec.solar_wm2 / 800.0)
+        sal, evap_idx = _derived(be20, rec.wind_mps, rec.solar_wm2)
         tier = "TIER_1_REFRACTOMETER"
         reason = "FALLBACK_TIER1_REFRACT"
     elif rec.pan_id in baseline.last_baume_by_pan:
         last_be = baseline.last_baume_by_pan[rec.pan_id]
         alpha = contract.lag_decay_alpha
         be20 = alpha * last_be + (1.0 - alpha) * baseline.baume_stat.mean
-        sal = 10.6 * be20 + 0.18 * be20 * be20
-        evap_idx = (sal / 100.0) * (1.0 + 0.12 * rec.wind_mps) * (0.5 + rec.solar_wm2 / 800.0)
+        sal, evap_idx = _derived(be20, rec.wind_mps, rec.solar_wm2)
         tier = "TIER_2_LAGGED_DECAY"
         reason = "FALLBACK_TIER2_LAG"
     else:
         be20 = baseline.baume_stat.mean
-        sal = 10.6 * be20 + 0.18 * be20 * be20
-        evap_idx = (sal / 100.0) * (1.0 + 0.12 * rec.wind_mps) * (0.5 + rec.solar_wm2 / 800.0)
+        sal, evap_idx = _derived(be20, rec.wind_mps, rec.solar_wm2)
         tier = "TIER_3_STAGE_BASELINE"
         reason = "FALLBACK_TIER3_BASELINE"
 
@@ -94,8 +97,7 @@ def _resolve_single_record(
         reason = "OOD_HYDROMETER_REJECTED"
         # Replace corrupted spike with safe stage baseline while keeping ood_rejected=True
         be20 = baseline.baume_stat.mean
-        sal = 10.6 * be20 + 0.18 * be20 * be20
-        evap_idx = (sal / 100.0) * (1.0 + 0.12 * rec.wind_mps) * (0.5 + rec.solar_wm2 / 800.0)
+        sal, evap_idx = _derived(be20, rec.wind_mps, rec.solar_wm2)
 
     return ResolvedBrineReading(
         pan_id=rec.pan_id,
@@ -129,7 +131,22 @@ class HydrometerFallbackService:
         contract: BrineContractSnapshot,
     ) -> FallbackResolutionFrame:
         cache_status = "COMPUTED_NO_STORE"
-        rec_sig = [[r.pan_id, r.obs_ts, r.baume_compensated, r.sensor_outage] for r in bridged_records]
+        # Signature includes temp/wind/solar because TIER-1/2/3 fallbacks derive evap index
+        # from them; a temperature-only change must not be served as a stale cache hit.
+        rec_sig = [
+            [
+                r.pan_id,
+                r.pan_stage,
+                r.obs_ts,
+                r.baume_compensated,
+                r.sensor_outage,
+                r.brine_temp_c,
+                r.wind_mps,
+                r.solar_wm2,
+                r.refractometer_brix,
+            ]
+            for r in bridged_records
+        ]
 
         if self.store is not None:
             cached = self.store.load_stage_state(self.STAGE_KEY)

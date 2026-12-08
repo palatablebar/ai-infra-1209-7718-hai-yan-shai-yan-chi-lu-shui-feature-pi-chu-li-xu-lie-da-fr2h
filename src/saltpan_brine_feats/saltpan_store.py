@@ -185,6 +185,29 @@ class SaltpanStore:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS brine_rollout_journal (
+                journal_id TEXT PRIMARY KEY,
+                proposal_id TEXT NOT NULL,
+                proposal_signature TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                status_code TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                expected_version INTEGER NOT NULL,
+                previous_version INTEGER NOT NULL,
+                resulting_version INTEGER NOT NULL,
+                from_schema TEXT NOT NULL,
+                to_schema TEXT NOT NULL,
+                previous_config_hash TEXT NOT NULL,
+                new_config_hash TEXT NOT NULL,
+                invalidated_stages TEXT NOT NULL,
+                tail_latency_ms REAL,
+                peak_memory_delta_mb REAL,
+                recorded_at TEXT NOT NULL
+            )
+            """
+        )
         existing = conn.execute("SELECT contract_version FROM brine_contracts WHERE slot_id = 1").fetchone()
         if existing is None:
             seed = self._default_contract()
@@ -214,6 +237,26 @@ class SaltpanStore:
                 "SELECT contract_version, config_hash, contract_json, activated_at FROM brine_contracts WHERE slot_id = 1"
             ).fetchone()
             assert row is not None
+            return StoredBrineContract(
+                contract_version=int(row["contract_version"]),
+                config_hash=str(row["config_hash"]),
+                contract_body=json.loads(str(row["contract_json"])),
+                activated_at=str(row["activated_at"]),
+            )
+        finally:
+            if conn is not self._mem_db:
+                conn.close()
+
+    def fetch_contract_revision(self, contract_version: int) -> StoredBrineContract | None:
+        """Load an immutable historical contract body by version for exact rollback."""
+        conn = self._open_conn()
+        try:
+            row = conn.execute(
+                "SELECT contract_version, config_hash, contract_json, activated_at FROM contract_revisions WHERE contract_version = ?",
+                (contract_version,),
+            ).fetchone()
+            if row is None:
+                return None
             return StoredBrineContract(
                 contract_version=int(row["contract_version"]),
                 config_hash=str(row["config_hash"]),
@@ -390,6 +433,132 @@ class SaltpanStore:
                 }
                 for r in rows
             ]
+        finally:
+            if conn is not self._mem_db:
+                conn.close()
+
+    def append_rollout_journal(
+        self,
+        *,
+        journal_id: str,
+        proposal_id: str,
+        proposal_signature: str,
+        decision: str,
+        status_code: str,
+        reason: str,
+        expected_version: int,
+        previous_version: int,
+        resulting_version: int,
+        from_schema: str,
+        to_schema: str,
+        previous_config_hash: str,
+        new_config_hash: str,
+        invalidated_stages: tuple[str, ...],
+        tail_latency_ms: float | None,
+        peak_memory_delta_mb: float | None,
+    ) -> dict[str, Any]:
+        """Append an immutable rollout adjudication row for later review."""
+        conn = self._open_conn()
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """
+                INSERT INTO brine_rollout_journal
+                (journal_id, proposal_id, proposal_signature, decision, status_code, reason,
+                 expected_version, previous_version, resulting_version, from_schema, to_schema,
+                 previous_config_hash, new_config_hash, invalidated_stages, tail_latency_ms,
+                 peak_memory_delta_mb, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    journal_id,
+                    proposal_id,
+                    proposal_signature,
+                    decision,
+                    status_code,
+                    reason,
+                    expected_version,
+                    previous_version,
+                    resulting_version,
+                    from_schema,
+                    to_schema,
+                    previous_config_hash,
+                    new_config_hash,
+                    ",".join(invalidated_stages),
+                    tail_latency_ms,
+                    peak_memory_delta_mb,
+                    now,
+                ),
+            )
+            conn.execute("COMMIT")
+            return {
+                "journal_id": journal_id,
+                "proposal_id": proposal_id,
+                "proposal_signature": proposal_signature,
+                "decision": decision,
+                "status_code": status_code,
+                "reason": reason,
+                "expected_version": expected_version,
+                "previous_version": previous_version,
+                "resulting_version": resulting_version,
+                "from_schema": from_schema,
+                "to_schema": to_schema,
+                "previous_config_hash": previous_config_hash,
+                "new_config_hash": new_config_hash,
+                "invalidated_stages": list(invalidated_stages),
+                "tail_latency_ms": tail_latency_ms,
+                "peak_memory_delta_mb": peak_memory_delta_mb,
+                "recorded_at": now,
+            }
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            if conn is not self._mem_db:
+                conn.close()
+
+    def query_rollout_journal(self, limit: int = 50) -> list[dict[str, Any]]:
+        conn = self._open_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT journal_id, proposal_id, proposal_signature, decision, status_code, reason,
+                       expected_version, previous_version, resulting_version, from_schema, to_schema,
+                       previous_config_hash, new_config_hash, invalidated_stages,
+                       tail_latency_ms, peak_memory_delta_mb, recorded_at
+                FROM brine_rollout_journal ORDER BY recorded_at DESC, rowid DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                stages = str(r["invalidated_stages"])
+                out.append(
+                    {
+                        "journal_id": str(r["journal_id"]),
+                        "proposal_id": str(r["proposal_id"]),
+                        "proposal_signature": str(r["proposal_signature"]),
+                        "decision": str(r["decision"]),
+                        "status_code": str(r["status_code"]),
+                        "reason": str(r["reason"]),
+                        "expected_version": int(r["expected_version"]),
+                        "previous_version": int(r["previous_version"]),
+                        "resulting_version": int(r["resulting_version"]),
+                        "from_schema": str(r["from_schema"]),
+                        "to_schema": str(r["to_schema"]),
+                        "previous_config_hash": str(r["previous_config_hash"]),
+                        "new_config_hash": str(r["new_config_hash"]),
+                        "invalidated_stages": [s for s in stages.split(",") if s],
+                        "tail_latency_ms": None if r["tail_latency_ms"] is None else float(r["tail_latency_ms"]),
+                        "peak_memory_delta_mb": (
+                            None if r["peak_memory_delta_mb"] is None else float(r["peak_memory_delta_mb"])
+                        ),
+                        "recorded_at": str(r["recorded_at"]),
+                    }
+                )
+            return out
         finally:
             if conn is not self._mem_db:
                 conn.close()

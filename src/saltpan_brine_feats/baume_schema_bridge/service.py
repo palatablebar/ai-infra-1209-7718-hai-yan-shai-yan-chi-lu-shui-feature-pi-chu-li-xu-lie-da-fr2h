@@ -8,6 +8,10 @@ from typing import Mapping, Sequence
 from saltpan_brine_feats.brine_contract_vault.contracts import BrineContractSnapshot
 from saltpan_brine_feats.brine_stream_guard.contracts import BrineObservation
 from saltpan_brine_feats.saltpan_store import SaltpanStore
+from saltpan_brine_feats.schema_math import (
+    RETIRED_SCHEMAS,
+    compensated_baume_and_evap,
+)
 
 from .contracts import BASE_TELEMETRY_FIELDS, BridgedBrineFrame, BridgedFeatureRecord
 
@@ -82,14 +86,14 @@ def _bridge_single_observation(
             sensor_outage=True,
         )
 
-    # v1 legacy readings were reported at 15C reference rather than 20C
-    if obs.schema_version == "baume_v1":
-        be20 = obs.raw_baume + 0.045 * (obs.brine_temp_c - 15.0) - 0.225
-    else:
-        be20 = obs.raw_baume + 0.045 * (obs.brine_temp_c - 20.0)
-
-    salinity = 10.6 * be20 + 0.18 * (be20 * be20)
-    evap_idx = (salinity / 100.0) * (1.0 + 0.12 * obs.wind_mps) * (0.5 + obs.solar_wm2 / 800.0)
+    # Both generations are projected through schema_math onto the shared 20C plane.
+    be20, salinity, evap_idx = compensated_baume_and_evap(
+        raw_baume=obs.raw_baume,
+        brine_temp_c=obs.brine_temp_c,
+        schema_version=obs.schema_version,
+        wind_mps=obs.wind_mps,
+        solar_wm2=obs.solar_wm2,
+    )
     bin_id = assign_baume_bin(be20, bin_edges)
 
     return BridgedFeatureRecord(
@@ -124,8 +128,32 @@ class BaumeSchemaBridgeService:
         contract: BrineContractSnapshot,
     ) -> BridgedBrineFrame:
         exec_order = validate_transform_dag(contract.transform_dag)
+
+        contained = 0
+        align_obs: list[BrineObservation] = []
+        for obs in observations:
+            if obs.schema_version in RETIRED_SCHEMAS:
+                contained += 1
+                continue
+            align_obs.append(obs)
+
         cache_status = "COMPUTED_NO_STORE"
-        obs_sig = [[o.pan_id, o.obs_ts, o.raw_baume, o.schema_version] for o in observations]
+        # Signature covers every field that changes a bridged value or outage flag, so a
+        # cross-generation frame can never be served as a stale cache hit.
+        obs_sig = [
+            [
+                o.pan_id,
+                o.pan_stage,
+                o.obs_ts,
+                o.schema_version,
+                o.raw_baume,
+                o.brine_temp_c,
+                o.wind_mps,
+                o.solar_wm2,
+                o.refractometer_brix,
+            ]
+            for o in align_obs
+        ]
 
         if self.store is not None:
             cached = self.store.load_stage_state(self.STAGE_KEY)
@@ -145,10 +173,12 @@ class BaumeSchemaBridgeService:
                 )
             cache_status = "INVALIDATED_RECOMPUTED" if cached is not None else "COMPUTED_AND_CACHED"
 
-        bridged = tuple(_bridge_single_observation(obs, contract.baume_bin_edges) for obs in observations)
+        bridged = tuple(_bridge_single_observation(obs, contract.baume_bin_edges) for obs in align_obs)
         warnings: list[str] = []
         if any(rec.source_schema == "baume_v1" for rec in bridged):
             warnings.append("LEGACY_V1_SCHEMA_BRIDGED")
+        if contained:
+            warnings.append(f"DEPRECATED_SCHEMA_CONTAINED:{contained}")
 
         if self.store is not None:
             self.store.save_stage_state(

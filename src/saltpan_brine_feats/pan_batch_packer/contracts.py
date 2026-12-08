@@ -16,6 +16,7 @@ class PanFeatureSlot:
     baume_bin_id: int
     fallback_tier: str
     ood_rejected: bool
+    is_past: bool = True
 
 
 @dataclass(frozen=True)
@@ -38,3 +39,4 @@ class PackedPanBatch:
     max_seq_len: int
     sequences: tuple[PackedPanSequence, ...]
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    continuity_violations: tuple[str, ...] = field(default_factory=tuple)

@@ -1,0 +1,13 @@
+{
+  "stage_source_policy": {
+    "evap_primary": "baume_v1",
+    "concentrator": "baume_v2",
+    "crystallizer": "baume_v2"
+  },
+  "budget": {
+    "max_tail_latency_ms": 500.0,
+    "max_peak_memory_mb": 128.0,
+    "require_measurement": false
+  },
+  "requires_past_reconciliation": true
+}

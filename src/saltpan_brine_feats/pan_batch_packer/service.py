@@ -46,6 +46,7 @@ def pack_single_pan_sequence(
     readings: Sequence[ResolvedBrineReading],
     baseline: HistoricalPanBaseline,
     target_len: int | None = None,
+    cutoff_ts: int | None = None,
 ) -> PackedPanSequence:
     """Pack a single pan's sorted readings into a standardized sequence with optional right padding."""
     ordered = sorted(readings, key=lambda r: r.obs_ts)
@@ -61,6 +62,7 @@ def pack_single_pan_sequence(
                 baume_bin_id=item.baume_bin_id,
                 fallback_tier=item.fallback_tier,
                 ood_rejected=item.ood_rejected,
+                is_past=(item.obs_ts <= cutoff_ts) if cutoff_ts is not None else True,
             )
         )
 
@@ -84,6 +86,7 @@ def pack_pan_batches(
     readings: Sequence[ResolvedBrineReading],
     baselines: Mapping[str, HistoricalPanBaseline],
     pad_to_max: bool = True,
+    cutoff_ts: int | None = None,
 ) -> PackedPanBatch:
     """Group readings by pan_id and pack with dynamic max-length padding without cross-sample bleed."""
     if not readings:
@@ -92,6 +95,17 @@ def pack_pan_batches(
     grouped: dict[str, list[ResolvedBrineReading]] = defaultdict(list)
     for r in readings:
         grouped[r.pan_id].append(r)
+
+    # PAST_RECONCILIATION_BROKEN: a pan interleaves pre-cutoff and post-cutoff readings,
+    # so its historical reconciliation sequence is no longer purely causal.
+    violations: list[str] = []
+    if cutoff_ts is not None:
+        for pan_id in sorted(grouped):
+            items = grouped[pan_id]
+            has_past = any(r.obs_ts <= cutoff_ts for r in items)
+            has_future = any(r.obs_ts > cutoff_ts for r in items)
+            if has_past and has_future:
+                violations.append(f"PAST_RECONCILIATION_BROKEN:{pan_id}")
 
     max_len = max(len(items) for items in grouped.values()) if pad_to_max else 0
     default_base = next(iter(baselines.values()))
@@ -105,6 +119,7 @@ def pack_pan_batches(
                 readings=items,
                 baseline=base,
                 target_len=max_len if pad_to_max else len(items),
+                cutoff_ts=cutoff_ts,
             )
         )
 
@@ -112,6 +127,8 @@ def pack_pan_batches(
         batch_size=len(sequences),
         max_seq_len=max((seq.padded_len for seq in sequences), default=0),
         sequences=tuple(sequences),
+        warnings=tuple(violations),
+        continuity_violations=tuple(violations),
     )
 
 

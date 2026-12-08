@@ -1,0 +1,15 @@
+{
+  "proposal_id": "migrate-old-beach-to-baume-v2",
+  "target_schema": "baume_v2",
+  "expected_version": 1,
+  "requires_past_reconciliation": true,
+  "cadence_consent": false,
+  "updates": {
+    "active_schema": "baume_v2"
+  },
+  "budget": {
+    "max_tail_latency_ms": 500.0,
+    "max_peak_memory_mb": 128.0,
+    "require_measurement": false
+  }
+}

@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Sequence
 
+from saltpan_brine_feats.schema_math import RETIRED_SCHEMAS
+
 from .contracts import (
     VALID_PAN_STAGES,
     VALID_SCHEMAS,
@@ -88,9 +90,30 @@ def guard_brine_stream(
             stage = "evap_primary"
 
         schema_ver = str(row.get("schema_version") or "baume_v2").strip().lower()
+        if schema_ver in RETIRED_SCHEMAS:
+            # Retired-generation parameters must never leak into live production output.
+            blocked.append(
+                StrippedLeakRecord(
+                    pan_id=pan_id,
+                    obs_ts=obs_ts,
+                    label_ts=None,
+                    reason_code="DEPRECATED_SCHEMA_CONTAINED",
+                    detail=f"schema_version={schema_ver} is retired and cannot be bridged",
+                )
+            )
+            continue
         if schema_ver not in VALID_SCHEMAS:
+            blocked.append(
+                StrippedLeakRecord(
+                    pan_id=pan_id,
+                    obs_ts=obs_ts,
+                    label_ts=None,
+                    reason_code="UNKNOWN_SCHEMA_CONTAINED",
+                    detail=f"schema_version={schema_ver} is not a recognized generation",
+                )
+            )
             warnings.append(f"UNKNOWN_SCHEMA:{pan_id}:{schema_ver}")
-            schema_ver = "baume_v2"
+            continue
 
         try:
             raw_baume = _optional_finite(row.get("raw_baume"), "raw_baume")
